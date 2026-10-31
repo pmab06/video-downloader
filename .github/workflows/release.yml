@@ -1,0 +1,51 @@
+name: Release
+
+# Gera o VideoDownloader.exe e publica como release a cada push na main.
+# Também dá para rodar manualmente pela aba Actions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependências
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Compilar .exe
+        run: >
+          pyinstaller app.py
+          --name VideoDownloader
+          --onefile
+          --windowed
+          --noconfirm
+          --collect-data imageio_ffmpeg
+          --collect-all yt_dlp
+          --collect-all windows_toasts
+          --collect-all winrt
+          --hidden-import pystray._win32
+
+      # Cada build vira uma release com a tag build-N, apontando para o commit compilado.
+      - name: Publicar release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: Video Downloader build ${{ github.run_number }}
+          make_latest: true
+          generate_release_notes: true
+          files: dist/VideoDownloader.exe

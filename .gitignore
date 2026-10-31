@@ -7,3 +7,6 @@ venv/
 *.m4a
 *.webm
 *.part
+build/
+dist/
+*.spec

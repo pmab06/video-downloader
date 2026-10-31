@@ -359,7 +359,9 @@ class App:
         bottom = ttk.Frame(frame)
         bottom.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(14, 0))
         self.update_btn = ttk.Button(bottom, text="Atualizar yt-dlp", command=self.start_update)
-        self.update_btn.pack(side="left")
+        # No .exe não há pip: o yt-dlp é atualizado baixando uma release nova.
+        if not getattr(sys, "frozen", False):
+            self.update_btn.pack(side="left")
         self.bg_btn = ttk.Button(bottom, text="Segundo plano", command=self.hide_to_background)
         self.bg_btn.pack(side="left", padx=(6, 0))
         self.download_btn = ttk.Button(bottom, text="Baixar", command=self.start_download)
