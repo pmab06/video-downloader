@@ -1,0 +1,5 @@
+yt-dlp[default]
+imageio-ffmpeg
+windows-toasts
+pystray
+pillow
