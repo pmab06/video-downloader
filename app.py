@@ -39,6 +39,12 @@ CLIPBOARD_POLL_MS = 500
 BACKGROUND_POLL_MS = 1000
 CONFIG_PATH = Path(os.environ.get("APPDATA", Path.home())) / "VideoDownloader" / "config.json"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+FROZEN = getattr(sys, "frozen", False)
+# No .exe não há pip: o botão "Atualizar yt-dlp" baixa a versão nova para esta pasta,
+# que tem preferência sobre a versão embutida.
+YTDLP_DIR = CONFIG_PATH.parent / "yt-dlp"
+if FROZEN and (YTDLP_DIR / "yt_dlp" / "__init__.py").exists():
+    sys.path.insert(0, str(YTDLP_DIR))
 # O yt-dlp só é importado na hora do download: em segundo plano economiza ~40 MB de RAM.
 HAS_YTDLP = importlib.util.find_spec("yt_dlp") is not None
 
@@ -152,8 +158,61 @@ def run_python(*args):
 
 
 def installed_ytdlp_version():
+    if FROZEN:
+        version_file = YTDLP_DIR / "VERSION"
+        if version_file.exists():
+            return version_file.read_text(encoding="utf-8").strip()
+        try:
+            from importlib.metadata import version
+
+            return version("yt-dlp")
+        except Exception:
+            return None
     result = run_python("-c", "import yt_dlp; print(yt_dlp.version.__version__)")
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def update_ytdlp_from_pypi(current):
+    """Baixa do PyPI o yt-dlp mais recente para YTDLP_DIR (usado no .exe). Retorna a versão."""
+    import hashlib
+    import io
+    import urllib.request
+    import zipfile
+
+    with urllib.request.urlopen("https://pypi.org/pypi/yt-dlp/json", timeout=30) as resp:
+        data = json.load(resp)
+    latest = data["info"]["version"]
+    if latest == current:
+        return current
+    wheel = next(f for f in data["urls"] if f["packagetype"] == "bdist_wheel")
+    with urllib.request.urlopen(wheel["url"], timeout=120) as resp:
+        content = resp.read()
+    if hashlib.sha256(content).hexdigest() != wheel["digests"]["sha256"]:
+        raise ValueError("o arquivo baixado veio corrompido")
+
+    # Extrai numa pasta à parte e só troca no final, para não deixar uma versão pela metade.
+    staging = YTDLP_DIR.with_name("yt-dlp.new")
+    shutil.rmtree(staging, ignore_errors=True)
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        archive.extractall(staging, [n for n in archive.namelist() if n.startswith("yt_dlp/")])
+    (staging / "VERSION").write_text(latest, encoding="utf-8")
+    shutil.rmtree(YTDLP_DIR, ignore_errors=True)
+    staging.rename(YTDLP_DIR)
+    return latest
+
+
+def import_ytdlp():
+    try:
+        import yt_dlp
+    except Exception:
+        # A versão baixada pelo botão não carregou: volta para a que veio no .exe.
+        if str(YTDLP_DIR) not in sys.path:
+            raise
+        sys.path.remove(str(YTDLP_DIR))
+        for name in [m for m in sys.modules if m == "yt_dlp" or m.startswith("yt_dlp.")]:
+            del sys.modules[name]
+        import yt_dlp
+    return yt_dlp
 
 
 def clipboard_sequence():
@@ -197,6 +256,20 @@ def acquire_single_instance():
         return kernel32.GetLastError() != 183  # ERROR_ALREADY_EXISTS
     except Exception:
         return True
+
+
+def restart():
+    # Solta o mutex antes, senão a cópia nova acha que o programa ainda está aberto.
+    handle = getattr(acquire_single_instance, "handle", None)
+    if handle:
+        import ctypes
+
+        ctypes.windll.kernel32.CloseHandle(handle)
+    if FROZEN:
+        # Pede ao PyInstaller uma extração nova em vez de herdar a pasta temporária desta cópia.
+        subprocess.Popen([sys.executable], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+    else:
+        subprocess.Popen([sys.executable, os.path.abspath(__file__)])
 
 
 def register_aumid():
@@ -359,9 +432,7 @@ class App:
         bottom = ttk.Frame(frame)
         bottom.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(14, 0))
         self.update_btn = ttk.Button(bottom, text="Atualizar yt-dlp", command=self.start_update)
-        # No .exe não há pip: o yt-dlp é atualizado baixando uma release nova.
-        if not getattr(sys, "frozen", False):
-            self.update_btn.pack(side="left")
+        self.update_btn.pack(side="left")
         self.bg_btn = ttk.Button(bottom, text="Segundo plano", command=self.hide_to_background)
         self.bg_btn.pack(side="left", padx=(6, 0))
         self.download_btn = ttk.Button(bottom, text="Baixar", command=self.start_download)
@@ -542,7 +613,7 @@ class App:
         ).start()
 
     def _download(self, url, out_dir, quality, mp3=False):
-        import yt_dlp
+        yt_dlp = import_ytdlp()
 
         opts = {
             "format": "bestaudio/best" if mp3 else build_format(quality, self.has_ffmpeg),
@@ -600,12 +671,25 @@ class App:
 
     def _update(self):
         before = installed_ytdlp_version()
-        result = run_python("-m", "pip", "install", "-U", "--disable-pip-version-check", "yt-dlp[default]")
-        after = installed_ytdlp_version()
-        if result.returncode != 0 or after is None:
-            lines = (result.stderr or result.stdout).strip().splitlines()
-            self._ui(self._update_done, f"Falha ao atualizar: {lines[-1][:140] if lines else 'erro desconhecido'}", False)
-        elif before == after:
+        if FROZEN:
+            import urllib.error
+
+            try:
+                after = update_ytdlp_from_pypi(before)
+            except urllib.error.URLError:
+                self._ui(self._update_done, "Falha ao atualizar: sem conexão com a internet.", False)
+                return
+            except Exception as exc:
+                self._ui(self._update_done, f"Falha ao atualizar: {str(exc)[:140] or 'erro desconhecido'}", False)
+                return
+        else:
+            result = run_python("-m", "pip", "install", "-U", "--disable-pip-version-check", "yt-dlp[default]")
+            after = installed_ytdlp_version()
+            if result.returncode != 0 or after is None:
+                lines = (result.stderr or result.stdout).strip().splitlines()
+                self._ui(self._update_done, f"Falha ao atualizar: {lines[-1][:140] if lines else 'erro desconhecido'}", False)
+                return
+        if before == after:
             self._ui(self._update_done, f"yt-dlp já está na versão mais recente ({after}).", False)
         else:
             self._ui(self._update_done, f"yt-dlp atualizado: {before or 'nenhum'} → {after}.", True)
@@ -620,7 +704,7 @@ class App:
         self.status_var.set(text)
         if changed and messagebox.askyesno(APP_TITLE, f"{text}\n\nReiniciar o programa para usar a nova versão?"):
             self.quit()
-            subprocess.Popen([sys.executable, os.path.abspath(__file__)])
+            restart()
 
     def _ui(self, fn, *args):
         self.root.after(0, fn, *args)

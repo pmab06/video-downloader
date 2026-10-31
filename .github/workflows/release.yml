@@ -35,6 +35,7 @@ jobs:
           --noconfirm
           --collect-data imageio_ffmpeg
           --collect-all yt_dlp
+          --copy-metadata yt-dlp
           --collect-all windows_toasts
           --collect-all winrt
           --hidden-import pystray._win32

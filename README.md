@@ -13,7 +13,7 @@ Baixador de vídeos leve para Windows (YouTube, Twitter/X e Instagram), feito em
 
 ## Baixar o .exe
 
-Na página de [Releases](https://github.com/pmab06/video-downloader/releases) tem o `VideoDownloader.exe` pronto, sem precisar instalar Python. Como o yt-dlp vai embutido, o botão "Atualizar yt-dlp" não aparece no .exe: para atualizar, baixe a release mais recente.
+Na página de [Releases](https://github.com/pmab06/video-downloader/releases) tem o `VideoDownloader.exe` pronto, sem precisar instalar Python. No .exe, o botão "Atualizar yt-dlp" baixa a versão mais recente do yt-dlp direto do PyPI para `%APPDATA%\VideoDownloader\yt-dlp`, sem precisar de uma release nova; se essa versão não carregar, o programa volta a usar a que veio embutida. Para limpar, basta apagar essa pasta.
 
 A cada push na branch `main`, a action `.github/workflows/release.yml` compila o .exe com PyInstaller e publica uma release com a tag `build-N`. O desenvolvimento acontece na branch `dev`; para publicar, faça o merge de `dev` em `main`.
 
