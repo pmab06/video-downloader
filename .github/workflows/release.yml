@@ -26,19 +26,19 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
-      - name: Compilar .exe
-        run: >
-          pyinstaller app.py
-          --name VideoDownloader
-          --onefile
-          --windowed
-          --noconfirm
-          --collect-data imageio_ffmpeg
-          --collect-all yt_dlp
-          --copy-metadata yt-dlp
-          --collect-all windows_toasts
-          --collect-all winrt
-          --hidden-import pystray._win32
+      # Duas versões: a pasta (zip) abre em ~1,5 s; o .exe único é prático, mas a cada
+      # abertura se descompacta numa pasta temporária e o antivírus examina tudo de novo.
+      - name: Compilar
+        shell: bash
+        run: |
+          FLAGS="--windowed --noconfirm --collect-data imageio_ffmpeg --collect-all yt_dlp
+            --copy-metadata yt-dlp --collect-all windows_toasts --collect-all winrt
+            --hidden-import pystray._win32"
+          pyinstaller app.py --name VideoDownloader --onedir $FLAGS
+          pyinstaller app.py --name VideoDownloader --onefile $FLAGS
+
+      - name: Compactar a pasta
+        run: Compress-Archive -Path dist/VideoDownloader -DestinationPath dist/VideoDownloader.zip
 
       # Cada build vira uma release com a tag build-N, apontando para o commit compilado.
       - name: Publicar release
@@ -49,4 +49,6 @@ jobs:
           name: Video Downloader build ${{ github.run_number }}
           make_latest: true
           generate_release_notes: true
-          files: dist/VideoDownloader.exe
+          files: |
+            dist/VideoDownloader.zip
+            dist/VideoDownloader.exe

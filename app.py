@@ -74,6 +74,11 @@ def find_ffmpeg():
     path = shutil.which("ffmpeg")
     if path or imageio_ffmpeg is None:
         return path
+    # Acha o binário direto: o get_ffmpeg_exe() roda "ffmpeg -version" para validar, e no .exe
+    # o antivírus examina o ffmpeg recém-extraído antes de deixar rodar (~7 s na abertura).
+    bundled = sorted((Path(imageio_ffmpeg.__file__).parent / "binaries").glob("ffmpeg-*.exe"))
+    if bundled:
+        return str(bundled[-1])
     try:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except Exception:
